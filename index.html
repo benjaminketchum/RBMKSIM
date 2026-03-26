@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RBMK Control Room - MULTIPLAYER</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/10.10.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.10.0/firebase-database-compat.js"></script>
+
+    <style>
+        body { background-color: #0a0a0a; color: #dcdcdc; font-family: 'Courier New', Courier, monospace; margin: 0; height: 100vh; display: flex; justify-content: center; align-items: center; overflow: hidden; user-select: none; }
+        #btn-fullscreen { position: absolute; top: 15px; right: 15px; background: #222; color: #0f0; border: 2px solid #555; padding: 8px 12px; cursor: pointer; font-weight: bold; font-family: inherit; z-index: 1000; transition: 0.2s; }
+        #btn-fullscreen:hover { background: #444; border-color: #0f0; box-shadow: 0 0 10px #0f0; }
+        
+        /* LOBBY */
+        #lobby-screen { background: #111; border: 2px solid #555; padding: 40px; text-align: center; border-radius: 10px; box-shadow: 0 0 30px rgba(0,0,0,0.8); z-index: 10; }
+        .lobby-btn { background: #4a544e; color: white; border: 2px solid #7b8c82; padding: 15px 30px; font-size: 1.2em; margin: 10px; cursor: pointer; border-radius: 5px; font-family: inherit; transition: 0.2s; }
+        .lobby-btn:hover { background: #7b8c82; }
+        .lobby-input { padding: 15px; font-size: 1.2em; background: #222; color: #0f0; border: 2px solid #555; font-family: inherit; text-align: center; width: 150px; text-transform: uppercase;}
+        
+        /* GAME SCREEN */
+        #game-screen { display: none; width: 100vw; height: 100vh; background: #1e1e1e; flex-direction: column; justify-content: space-between; }
+        .wall { height: 55%; background: #2a2c2b; border-bottom: 10px solid #111; display: flex; justify-content: space-evenly; align-items: center; padding: 20px; box-sizing: border-box; gap: 15px; }
+        .digital-gauges { background: #000; border: 4px solid #444; padding: 20px; border-radius: 5px; width: 220px; color: #0f0; font-size: 1.1em; box-shadow: inset 0 0 20px rgba(0,255,0,0.1); }
+        .digital-gauges div { margin-bottom: 15px; border-bottom: 1px dashed #333; padding-bottom: 5px; }
+        .digital-gauges span { float: right; font-weight: bold; }
+        .skala-container { width: 380px; height: 380px; background: #111; border: 8px solid #333; border-radius: 50%; display: flex; flex-wrap: wrap; justify-content: center; align-content: center; padding: 20px; box-shadow: inset 0 0 50px #000; }
+        .core-channel { width: 10px; height: 10px; margin: 2px; border-radius: 2px; opacity: 0.2; transition: 0.5s; }
+        .annunciator-wall { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; background: #111; padding: 15px; border: 4px solid #333; }
+        .alarm-light { background: #222; border: 2px solid #111; color: rgba(255,255,255,0.1); padding: 15px 5px; text-align: center; font-weight: bold; font-size: 0.75em; width: 110px; }
+        .alarm-light.active-red { background: #f44336; color: #fff; box-shadow: 0 0 20px #f44336; border-color: #fff; }
+        .alarm-light.active-yellow { background: #ffeb3b; color: #000; box-shadow: 0 0 15px #ffeb3b; border-color: #fff; }
+        .terminal-panel { background: #051005; border: 4px solid #333; width: 250px; height: 85%; border-radius: 5px; padding: 10px; box-sizing: border-box; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end; box-shadow: inset 0 0 30px #000; position: relative; }
+        .terminal-panel::after { content: ""; position: absolute; top: 0; left: 0; width: 100%; height: 100%; background: repeating-linear-gradient(0deg, rgba(0,0,0,0.15), rgba(0,0,0,0.15) 1px, transparent 1px, transparent 2px); pointer-events: none; }
+        #term-content { color: #0f0; font-size: 0.8em; text-shadow: 0 0 5px #0f0; line-height: 1.4; word-wrap: break-word; white-space: pre-wrap; }
+        
+        /* DESK */
+        .control-desk { height: 45%; background: #8e9590; border-top: 5px solid #a3aaa5; display: flex; justify-content: space-around; padding: 30px; box-sizing: border-box; box-shadow: inset 0 20px 50px rgba(0,0,0,0.5); }
+        .desk-section { background: #737b76; border: 4px solid #5a615d; padding: 15px; border-radius: 5px; width: 30%; box-shadow: 5px 5px 15px rgba(0,0,0,0.3); }
+        .desk-section h3 { margin: 0 0 15px 0; text-align: center; color: #222; font-size: 0.9em; border-bottom: 2px solid #5a615d; padding-bottom: 5px; }
+        .pump-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+        .tactile-btn { background: #444; border: 3px solid #222; color: #aaa; padding: 15px 5px; cursor: pointer; font-weight: bold; text-align: center; box-shadow: inset 2px 2px 5px rgba(255,255,255,0.2), 2px 2px 5px rgba(0,0,0,0.5); }
+        .tactile-btn:active { transform: translateY(2px); box-shadow: inset 2px 2px 5px rgba(0,0,0,0.5); }
+        .tactile-btn.on { background: #4CAF50; color: #fff; border-color: #2e7d32; box-shadow: inset 0 0 10px rgba(0,0,0,0.5), 0 0 10px #4CAF50; }
+        .rod-controls { display: flex; justify-content: space-between; margin-bottom: 20px; align-items: center; background: #666; padding: 10px; border: 2px solid #444;}
+        .rod-controls span { font-size: 1.1em; font-weight: bold; color: #111; width: 40px; text-align: center;}
+        .btn-sm { background: #333; color: white; border: 2px solid #111; padding: 10px 15px; cursor: pointer; font-size: 1.1em; font-weight: bold;}
+        .btn-sm:active { background: #111; }
+        .btn-az5 { background: #d32f2f; color: white; border: 6px solid #8e0000; width: 100%; padding: 20px; font-size: 1.8em; font-weight: bold; cursor: pointer; border-radius: 5px; box-shadow: 0 10px 20px rgba(0,0,0,0.5); margin-top: 10px; text-shadow: 2px 2px 4px #000; }
+        .btn-az5:active { transform: translateY(5px); box-shadow: 0 5px 10px rgba(0,0,0,0.5); }
+        
+        /* FAILURE OVERLAY */
+        #failure-screen { display: none; position: absolute; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.9); z-index: 2000; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
+    </style>
+</head>
+<body>
+
+<button id="btn-fullscreen" onclick="toggleFullscreen()">[F] FULLSCREEN</button>
+
+<div id="failure-screen">
+    <h1 style="color: #f44336; font-size: 4em; text-shadow: 0 0 30px red; margin:0;">CATASTROPHIC FAILURE</h1>
+    <p style="color: white; font-size: 1.5em; margin-top: 10px;">The structural limits of the reactor were exceeded.</p>
+    <p style="color: #777; font-size: 1.2em; margin-top: 30px;">Purging memory and returning to lobby...</p>
+</div>
+
+<div id="lobby-screen">
+    <h1 style="color: #4CAF50;">RBMK-1000 MULTIPLAYER</h1>
+    <p style="color: #0f0;" id="lobby-status">Database Connected.</p>
+    <br>
+    <button class="lobby-btn" onclick="hostLobby()">CREATE LOBBY</button>
+    <br><br><hr style="border-color: #333;"><br>
+    <input type="text" class="lobby-input" placeholder="ROOM CODE" id="room-code">
+    <button class="lobby-btn" onclick="joinLobby()">JOIN LOBBY</button>
+</div>
+
+<div id="game-screen">
+    <div class="wall">
+        <div class="digital-gauges">
+            <div>POWER: <span id="v-power">0</span> MW</div>
+            <div>TEMP: <span id="v-temp">20</span> °C</div>
+            <div>PRESS: <span id="v-press">0.0</span> MPa</div>
+            <div>FLOW: <span id="v-flow">0</span> kg/s</div>
+            <div style="border:none;">XENON: <span id="v-xenon">0</span> %</div>
+        </div>
+        <div class="skala-container" id="skala-core"></div>
+        <div class="annunciator-wall">
+            <div class="alarm-light" id="a-temp">TEMP HIGH</div>
+            <div class="alarm-light" id="a-press">PRESS HIGH</div>
+            <div class="alarm-light" id="a-void">VOID COEFF</div>
+            <div class="alarm-light" id="a-xenon">XENON BUILDUP</div>
+            <div class="alarm-light" id="a-flow">FLOW LOW</div>
+            <div class="alarm-light" id="a-scram">AZ-5 ACTIVE</div>
+        </div>
+        <div class="terminal-panel">
+            <div id="term-content">SKALA SYS.BOOT...<br>MEM OK.<br>AWAITING INPUT...<br></div>
+        </div>
+    </div>
+    <div class="control-desk">
+        <div class="desk-section">
+            <h3>MAIN CIRCULATION PUMPS (MCP)</h3>
+            <div class="pump-grid">
+                <div class="tactile-btn" id="p1" onclick="togglePump(1)">MCP 1</div>
+                <div class="tactile-btn" id="p2" onclick="togglePump(2)">MCP 2</div>
+                <div class="tactile-btn" id="p3" onclick="togglePump(3)">MCP 3</div>
+                <div class="tactile-btn" id="p4" onclick="togglePump(4)">MCP 4</div>
+                <div class="tactile-btn" id="p5" onclick="togglePump(5)">MCP 5</div>
+                <div class="tactile-btn" id="p6" onclick="togglePump(6)">MCP 6</div>
+                <div class="tactile-btn" id="p7" onclick="togglePump(7)">MCP 7</div>
+                <div class="tactile-btn" id="p8" onclick="togglePump(8)">MCP 8</div>
+            </div>
+            <br>
+            <h3>TURBINE THROTTLE</h3>
+            <div class="rod-controls">
+                <button class="btn-sm" onclick="adjustTurbine(-10)">-</button>
+                <span id="v-turbine">0%</span>
+                <button class="btn-sm" onclick="adjustTurbine(10)">+</button>
+            </div>
+        </div>
+        <div class="desk-section" style="width: 40%;">
+            <h3>CONTROL ROD BANKS (INSERTION %)</h3>
+            <div class="rod-controls">
+                <span style="width: 80px; font-size: 0.9em;">GROUP 1</span>
+                <button class="btn-sm" onmousedown="startRod(1, -1)" onmouseup="stopRod()" onmouseleave="stopRod()">↑ PULL</button>
+                <span id="v-rod1">100</span>
+                <button class="btn-sm" onmousedown="startRod(1, 1)" onmouseup="stopRod()" onmouseleave="stopRod()">↓ DROP</button>
+            </div>
+            <div class="rod-controls">
+                <span style="width: 80px; font-size: 0.9em;">GROUP 2</span>
+                <button class="btn-sm" onmousedown="startRod(2, -1)" onmouseup="stopRod()" onmouseleave="stopRod()">↑ PULL</button>
+                <span id="v-rod2">100</span>
+                <button class="btn-sm" onmousedown="startRod(2, 1)" onmouseup="stopRod()" onmouseleave="stopRod()">↓ DROP</button>
+            </div>
+            <button class="btn-az5" id="btn-az5" onclick="triggerAZ5()">AZ-5 (SCRAM)</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // --- 1. FIREBASE INITIALIZATION ---
+    // I added databaseURL to ensure perfect connection regardless of Firebase region.
+    const firebaseConfig = {
+        apiKey: "AIzaSyD7rb2lLaYvNBH3K9ooFYkKvX4P1NCIAfg",
+        authDomain: "rbmksim.firebaseapp.com",
+        databaseURL: "https://rbmksim-default-rtdb.firebaseio.com", 
+        projectId: "rbmksim",
+        storageBucket: "rbmksim.firebasestorage.app",
+        messagingSenderId: "111269189692",
+        appId: "1:111269189692:web:1c282e342dbcdda6580b39"
+    };
+    
+    firebase.initializeApp(firebaseConfig);
+    const db = firebase.database();
+    
+    // --- MULTIPLAYER GLOBALS ---
+    let roomCode = "";
+    let roomRef = null;
+    let isHost = false;
+
+    // --- STATE DEFINITION ---
+    function getInitialState() {
+        return {
+            power: 0, temp: 20, press: 0, xenon: 0,
+            pumps: [false, false, false, false, false, false, false, false],
+            rods: { r1: 100, r2: 100 }, turbine: 0,
+            isScrammed: false, isExploded: false, scramFlawApplied: false
+        };
+    }
+    let s = getInitialState();
+
+    // --- UI GLOBALS ---
+    const termContent = document.getElementById('term-content');
+    let logBuffer = [];
+    let engineInterval, terminalInterval, rodInterval;
+    const coreMap = document.getElementById('skala-core');
+    let coreDots = [];
+
+    // --- LOBBY LOGIC ---
+    function hostLobby() {
+        isHost = true;
+        roomCode = Math.floor(1000 + Math.random() * 9000).toString(); // Generate 4 digit code
+        roomRef = db.ref('rooms/' + roomCode);
+        
+        // Push initial blank state to DB
+        roomRef.set(getInitialState()).then(() => {
+            initGameUI("HOST");
+            logToTerminal(`HOSTING LOBBY. CODE: ${roomCode}`);
+            alert(`YOUR ROOM CODE IS: ${roomCode}\nGive this to your friend!`);
+            
+            // Only the Host runs the physics loop
+            engineInterval = setInterval(() => {
+                engineLoop();
+                // Push host math to the database for the client to read
+                roomRef.update({
+                    temp: s.temp, power: s.power, press: s.press, xenon: s.xenon, 
+                    isExploded: s.isExploded, isScrammed: s.isScrammed, rods: s.rods
+                });
+            }, 500);
+            
+            setupFirebaseListeners();
+        });
+    }
+
+    function joinLobby() {
+        isHost = false;
+        let inputCode = document.getElementById('room-code').value.trim();
+        if (!inputCode) return alert("Please enter a Room Code.");
+        
+        roomRef = db.ref('rooms/' + inputCode);
+        roomRef.once('value', snapshot => {
+            if (snapshot.exists()) {
+                roomCode = inputCode;
+                initGameUI("CLIENT");
+                logToTerminal(`JOINED LOBBY: ${roomCode}`);
+                setupFirebaseListeners();
+            } else {
+                alert("Room not found! Check the code.");
+            }
+        });
+    }
+
+    function setupFirebaseListeners() {
+        // This fires every time ANYONE pushes an update to Firebase
+        roomRef.on('value', snapshot => {
+            if (!snapshot.exists()) return;
+            let data = snapshot.val();
+            
+            // Sync Control Inputs (Buttons/Rods)
+            s.pumps = data.pumps || s.pumps;
+            s.turbine = data.turbine ?? s.turbine;
+            s.rods = data.rods || s.rods;
+            s.isScrammed = data.isScrammed || false;
+            s.isExploded = data.isExploded || false;
+            s.scramFlawApplied = data.scramFlawApplied || false;
+
+            // If you are the Client, update your math gauges from the Host's brain
+            if (!isHost) {
+                s.temp = data.temp ?? s.temp;
+                s.power = data.power ?? s.power;
+                s.press = data.press ?? s.press;
+                s.xenon = data.xenon ?? s.xenon;
+                
+                let activePumps = s.pumps.filter(p => p).length;
+                updateUI(activePumps * 12);
+                updateSkalaDisplay();
+                checkFailures();
+            }
+            
+            // Update Buttons visually for BOTH players based on the synced state
+            for(let i=0; i<8; i++) document.getElementById('p'+(i+1)).classList.toggle('on', s.pumps[i]);
+            document.getElementById('v-turbine').innerText = s.turbine + "%";
+            document.getElementById('v-rod1').innerText = Math.round(s.rods.r1);
+            document.getElementById('v-rod2').innerText = Math.round(s.rods.r2);
+            if (s.isScrammed) document.getElementById('a-scram').classList.add('active-red');
+        });
+    }
+
+    // --- GAME ENGINE (HOST ONLY) ---
+    function engineLoop() {
+        if (s.isExploded) return;
+
+        // AZ-5 Scram Logic
+        if (s.isScrammed) {
+            if (!s.scramFlawApplied) {
+                let flaw = ((100 - s.rods.r1) + (100 - s.rods.r2)) * 1.5;
+                s.temp += flaw; s.power += flaw * 10;
+                s.scramFlawApplied = true;
+                roomRef.child('scramFlawApplied').set(true);
+            }
+            if (s.rods.r1 < 100) s.rods.r1 += 2;
+            if (s.rods.r2 < 100) s.rods.r2 += 2;
+            if (s.rods.r1 >= 100 && s.rods.r2 >= 100) {
+                logToTerminal("AZ-5: RODS FULLY INSERTED. SHUTDOWN...");
+                setTimeout(resetToLobby, 5000);
+            }
+        }
+
+        let activePumps = s.pumps.filter(p => p).length;
+        let flow = activePumps * 12;
+
+        let reactivity = ((100 - s.rods.r1) * 0.7) + ((100 - s.rods.r2) * 0.5);
+        let voidCoeff = s.temp > 500 ? (s.temp - 500) * 0.05 : 0;
+        let cooling = flow * 0.8;
+        
+        let netTemp = reactivity + voidCoeff - cooling - (s.xenon * 0.5);
+        if (reactivity === 0 && s.temp <= 20) netTemp = 0;
+        
+        s.temp += netTemp;
+        if (s.isScrammed && s.temp > 20 && s.rods.r1 >= 100) s.temp -= 15;
+        if (s.temp < 20) s.temp = 20;
+
+        s.power = s.temp > 50 ? (s.temp - 50) * 3 : 0;
+
+        if (s.temp > 100) {
+            let steam = (s.temp - 100) * 0.005;
+            let draw = s.turbine * 0.05;
+            s.press += (steam - draw);
+        } else {
+            s.press -= 0.1;
+        }
+        if (s.press < 0) s.press = 0;
+
+        updateUI(flow);
+        updateSkalaDisplay();
+        checkFailures();
+    }
+
+    // --- CONTROLS (PUSHES TO FIREBASE) ---
+    function togglePump(num) {
+        if (s.isExploded || !roomRef) return;
+        let newState = !s.pumps[num-1];
+        roomRef.child('pumps/' + (num-1)).set(newState);
+        logToTerminal(`CMD: MCP-${num} SET TO ${newState ? 'ON' : 'OFF'}`);
+    }
+
+    function adjustTurbine(amt) {
+        if (s.isExploded || !roomRef) return;
+        let newTurb = s.turbine + amt;
+        if (newTurb < 0) newTurb = 0; if (newTurb > 100) newTurb = 100;
+        roomRef.child('turbine').set(newTurb);
+        logToTerminal(`VALVE: THROTTLE ADJ [${newTurb}%]`);
+    }
+
+    function startRod(group, direction) {
+        if (s.isExploded || s.isScrammed || !roomRef) return;
+        logToTerminal(`ACTUATOR: ROD_GRP_${group} ENGAGED`);
+        rodInterval = setInterval(() => {
+            let newRodVal = s.rods['r'+group] + direction;
+            if(newRodVal < 0) newRodVal = 0; if(newRodVal > 100) newRodVal = 100;
+            roomRef.child('rods/r'+group).set(newRodVal);
+        }, 100); // 100ms update to avoid choking the database
+    }
+    function stopRod() { clearInterval(rodInterval); }
+
+    function triggerAZ5() {
+        if (s.isExploded || s.isScrammed || !roomRef) return;
+        roomRef.child('isScrammed').set(true);
+        logToTerminal("!!! CRITICAL: AZ-5 SCRAM INITIATED !!!");
+    }
+
+    // --- VISUALS & UI ---
+    function initGameUI(mode) {
+        document.getElementById('lobby-screen').style.display = 'none';
+        document.getElementById('game-screen').style.display = 'flex';
+        coreMap.innerHTML = '';
+        coreDots = [];
+        for (let i = 0; i < 190; i++) {
+            let dot = document.createElement('div');
+            dot.className = 'core-channel';
+            coreMap.appendChild(dot);
+            coreDots.push({ el: dot, offset: Math.random() * 20 });
+        }
+        logToTerminal("SYS.LINK ESTABLISHED");
+        logToTerminal(`MODE: ${mode}`);
+        terminalInterval = setInterval(terminalJargonFeed, 2500);
+    }
+
+    function resetToLobby() {
+        clearInterval(engineInterval);
+        clearInterval(terminalInterval);
+        clearInterval(rodInterval);
+        
+        if (roomRef) roomRef.off(); // Detach from database room
+        s = getInitialState();
+
+        document.querySelectorAll('.alarm-light').forEach(light => { light.classList.remove('active-red'); light.classList.remove('active-yellow'); });
+        updateUI(0);
+        logBuffer = []; termContent.innerHTML = "SKALA SYS.BOOT...<br>";
+        
+        document.getElementById('failure-screen').style.display = 'none';
+        document.getElementById('game-screen').style.display = 'none';
+        document.getElementById('lobby-screen').style.display = 'block';
+    }
+
+    function checkFailures() {
+        if (s.temp > 1600 || s.press > 12.0) {
+            if (s.isExploded) return;
+            if (isHost && roomRef) roomRef.child('isExploded').set(true); // Host tells client we died
+            document.getElementById('failure-screen').style.display = 'flex';
+            setTimeout(resetToLobby, 5000);
+        }
+    }
+
+    function updateUI(flow) {
+        document.getElementById('v-power').innerText = Math.round(s.power);
+        document.getElementById('v-temp').innerText = Math.round(s.temp);
+        document.getElementById('v-press').innerText = s.press.toFixed(1);
+        document.getElementById('v-flow').innerText = flow;
+        document.getElementById('a-temp').className = s.temp > 900 ? "alarm-light active-red" : "alarm-light";
+        document.getElementById('a-press').className = s.press > 8.0 ? "alarm-light active-red" : "alarm-light";
+        document.getElementById('a-void').className = s.temp > 600 ? "alarm-light active-yellow" : "alarm-light";
+        document.getElementById('a-flow').className = (s.temp > 200 && flow < 30) ? "alarm-light active-yellow" : "alarm-light";
+    }
+
+    function updateSkalaDisplay() {
+        coreDots.forEach(dot => {
+            let localTemp = s.temp + dot.offset;
+            if (localTemp < 100) { dot.el.style.backgroundColor = "#0f0"; dot.el.style.opacity = "0.2"; dot.el.style.boxShadow = "none"; }
+            else if (localTemp < 800) { dot.el.style.backgroundColor = "#ffeb3b"; dot.el.style.opacity = "0.7"; dot.el.style.boxShadow = "0 0 5px #ffeb3b"; }
+            else { dot.el.style.backgroundColor = "#f44336"; dot.el.style.opacity = "1"; dot.el.style.boxShadow = "0 0 10px #f44336"; }
+        });
+    }
+
+    function terminalJargonFeed() {
+        if (s.isExploded) return;
+        const jargons = [
+            `CORE_MAP SYNC: 0x${Math.floor(Math.random()*65535).toString(16).toUpperCase()}`,
+            `POLLING CHANNELS... OK`,
+            `NEUTRON_FLUX: ${Math.floor(s.power * 0.84)} cps`,
+            `SYS: TEMP DELTA DETECTED`
+        ];
+        if (Math.random() > 0.4) logToTerminal(jargons[Math.floor(Math.random() * jargons.length)]);
+    }
+
+    function logToTerminal(msg) {
+        logBuffer.push(`> ${msg}`);
+        if (logBuffer.length > 25) logBuffer.shift();
+        termContent.innerHTML = logBuffer.join('<br>');
+    }
+
+    function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+            document.documentElement.requestFullscreen().catch(err => logToTerminal(`ERR: FULLSCREEN [${err.message}]`));
+        } else {
+            document.exitFullscreen();
+        }
+    }
+</script>
+
+</body>
+</html>
